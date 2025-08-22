@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>मोबाइल ड्राइंग बोर्ड</title>
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden; /* Prevent scrolling */
+            background-color: #f0f0f0;
+            display: flex;
+            flex-direction: column;
+            font-family: Arial, sans-serif;
+            -webkit-user-select: none; /* Disable text selection for touch devices */
+            -moz-user-select: none;
+            -ms-user-select: none;
+            user-select: none;
+            touch-action: none; /* Prevent browser actions like pull-to-refresh */
+        }
+        canvas {
+            display: block;
+            background-color: #fff;
+            flex-grow: 1; /* Make canvas take available space */
+            border-bottom: 1px solid #ddd;
+        }
+        .controls {
+            padding: 10px;
+            background-color: #eee;
+            text-align: center;
+            box-shadow: 0 -2px 5px rgba(0,0,0,0.1);
+        }
+        button {
+            padding: 10px 20px;
+            font-size: 16px;
+            background-color: #f44336;
+            color: white;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            transition: background-color 0.3s ease;
+        }
+        button:hover {
+            background-color: #d32f2f;
+        }
+        button:active {
+            background-color: #b71c1c;
+        }
+    </style>
+</head>
+<body>
+
+    <canvas id="drawingBoard"></canvas>
+
+    <div class="controls">
+        <button id="deleteButton">Delete</button>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('drawingBoard');
+        const ctx = canvas.getContext('2d');
+        const deleteButton = document.getElementById('deleteButton');
+
+        let isDrawing = false;
+        let lastX = 0;
+        let lastY = 0;
+        let savedDrawing = null; // पिछली ड्राइंग को स्टोर करने के लिए (वापस लाने के लिए)
+        let clickCountForRestore = 0; // 'Delete' बटन पर क्लिक की संख्या जब कैनवास खाली हो
+
+        // जब कैनवास का आकार बदलता है तो ड्राइंग को बनाए रखने के लिए
+        let tempCanvasContent = null;
+
+        function resizeCanvas() {
+            // मौजूदा ड्राइंग को अस्थायी रूप से सहेजें
+            if (!isCanvasEmpty()) {
+                tempCanvasContent = canvas.toDataURL();
+            } else {
+                tempCanvasContent = null;
+            }
+
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight - document.querySelector('.controls').offsetHeight;
+
+            // सहेजी गई ड्राइंग को नए आकार के कैनवास पर वापस बनाएं
+            if (tempCanvasContent) {
+                const img = new Image();
+                img.src = tempCanvasContent;
+                img.onload = () => {
+                    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+                    tempCanvasContent = null; // अस्थायी स्थिति को साफ़ करें
+                };
+            }
+        }
+
+        window.addEventListener('resize', resizeCanvas);
+        resizeCanvas(); // शुरुआती आकार सेट करें
+
+        // ड्राइंग सेटिंग्स
+        ctx.lineWidth = 5;
+        ctx.lineCap = 'round';
+        ctx.strokeStyle = '#000'; // काला रंग
+
+        // यह जांचने के लिए फ़ंक्शन कि कैनवास खाली है या नहीं
+        function isCanvasEmpty() {
+            const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+            const pixels = imageData.data;
+            for (let i = 0; i < pixels.length; i += 4) {
+                // जांचें कि क्या किसी पिक्सेल में गैर-शून्य R, G, B, या A मान हैं।
+                // पूरी तरह से साफ़ कैनवास में सभी पिक्सेल मान (0,0,0,0) होते हैं।
+                if (pixels[i] !== 0 || pixels[i+1] !== 0 || pixels[i+2] !== 0 || pixels[i+3] !== 0) {
+                    return false; // एक गैर-खाली पिक्सेल मिला
+                }
+            }
+            return true; // सभी पिक्सेल (0,0,0,0) हैं
+        }
+
+
+        function draw(e) {
+            if (!isDrawing) return;
+
+            ctx.beginPath();
+            ctx.moveTo(lastX, lastY);
+            ctx.lineTo(e.offsetX || e.touches[0].clientX - canvas.offsetLeft,
+                       e.offsetY || e.touches[0].clientY - canvas.offsetTop);
+            ctx.stroke();
+
+            [lastX, lastY] = [e.offsetX || e.touches[0].clientX - canvas.offsetLeft,
+                              e.offsetY || e.touches[0].clientY - canvas.offsetTop];
+        }
+
+        // माउस इवेंट्स
+        canvas.addEventListener('mousedown', (e) => {
+            isDrawing = true;
+            [lastX, lastY] = [e.offsetX, e.offsetY];
+            // जब उपयोगकर्ता ड्राइंग शुरू करता है, तो पिछली 'undo' क्लिक्स को रीसेट करें।
+            clickCountForRestore = 0;
+        });
+
+        canvas.addEventListener('mousemove', draw);
+        canvas.addEventListener('mouseup', () => isDrawing = false);
+        canvas.addEventListener('mouseout', () => isDrawing = false); // माउस कैनवास से बाहर जाने पर ड्राइंग बंद करें
+
+        // टच इवेंट्स
+        canvas.addEventListener('touchstart', (e) => {
+            e.preventDefault(); // स्क्रॉलिंग और अन्य डिफ़ॉल्ट टच व्यवहारों को रोकें
+            isDrawing = true;
+            const touch = e.touches[0];
+            [lastX, lastY] = [touch.clientX - canvas.offsetLeft, touch.clientY - canvas.offsetTop];
+            clickCountForRestore = 0; // नई ड्राइंग पर रीसेट करें
+        }, { passive: false }); // preventDefault की अनुमति देने के लिए passive: false
+
+        canvas.addEventListener('touchmove', (e) => {
+            e.preventDefault(); // स्क्रॉलिंग को रोकें
+            draw(e);
+        }, { passive: false });
+
+        canvas.addEventListener('touchend', () => isDrawing = false);
+        canvas.addEventListener('touchcancel', () => isDrawing = false); // यदि टच बाधित होता है
+
+        // डिलीट बटन कार्यक्षमता
+        deleteButton.addEventListener('click', () => {
+            if (!isCanvasEmpty()) {
+                // यदि कैनवास में ड्राइंग है, तो इसे सहेजें और साफ़ करें
+                savedDrawing = canvas.toDataURL();
+                ctx.clearRect(0, 0, canvas.width, canvas.height);
+                clickCountForRestore = 0; // ड्राइंग साफ़ करने के बाद काउंटर रीसेट करें
+            } else if (savedDrawing) {
+                // यदि कैनवास खाली है और एक ड्राइंग सहेजी गई थी, तो क्लिक गिनें
+                clickCountForRestore++;
+                if (clickCountForRestore === 3) {
+                    // 3 क्लिक के बाद ड्राइंग वापस लाएं
+                    const img = new Image();
+                    img.src = savedDrawing;
+                    img.onload = () => {
+                        ctx.clearRect(0, 0, canvas.width, canvas.height); // सुनिश्चित करें कि साफ रीड्रॉ हो
+                        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+                        savedDrawing = null; // वापस लाने के बाद सहेजी गई ड्राइंग को साफ़ करें
+                        clickCountForRestore = 0; // क्लिक काउंटर रीसेट करें
+                    };
+                }
+                // यदि clickCountForRestore 1 या 2 है, तो कुछ न करें, और क्लिक का इंतजार करें
+            } else {
+                // यदि कैनवास खाली है और कोई savedDrawing नहीं है (वापस लाने के लिए कुछ भी नहीं), तो काउंटर रीसेट करें
+                clickCountForRestore = 0;
+            }
+        });
+    </script>
+
+</body>
+</html>
